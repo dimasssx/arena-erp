@@ -1,0 +1,126 @@
+"""Entry point do ERP - Complexo Desportivo (Futebol Society + Bar/Loja)."""
+
+from __future__ import annotations
+
+import os
+from dotenv import load_dotenv
+import streamlit as st
+
+load_dotenv()
+
+st.set_page_config(
+    page_title="ArenaERP | Complexo Desportivo",
+    page_icon="⚽",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+
+def _is_dev_mode() -> bool:
+    return os.getenv("DEV_MODE", "false").strip().lower() in ("1", "true", "yes")
+
+
+def _authenticate() -> bool:
+    """Garante autenticacao via Google OAuth (st.login) ou fallback DEV_MODE local."""
+    # Modo de desenvolvimento local (desativado por padrao em producao)
+    if _is_dev_mode():
+        if st.session_state.get("dev_logged_in"):
+            return True
+
+        st.markdown(
+            """
+            <div style="max-width:520px;margin:60px auto;padding:32px;border-radius:16px;
+                        background:#ffffff;border:1px solid #e2e8f0;box-shadow:0 8px 24px rgba(15,23,42,0.06);">
+                <h2 style="margin-top:0;color:#1B7A43;">⚽ ArenaERP — Modo Desenvolvimento</h2>
+                <p style="color:#475569;">Variavel <code>DEV_MODE=true</code> ativa. Informe um e-mail para testes locais.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        col_l, col_c, col_r = st.columns([1, 2, 1])
+        with col_c:
+            with st.form("dev_login_form"):
+                dev_name = st.text_input("Nome", value="Administrador Local")
+                dev_email = st.text_input("E-mail (usado em created_by)", value="admin@complexo.local")
+                if st.form_submit_button("Entrar em Modo DEV", type="primary", use_container_width=True):
+                    st.session_state["dev_logged_in"] = True
+                    st.session_state["user_name"] = dev_name.strip() or "Admin Local"
+                    st.session_state["user_email"] = dev_email.strip() or "admin@complexo.local"
+                    st.rerun()
+        return False
+
+    # Autenticacao obrigatoria com Google via Streamlit OIDC
+    try:
+        is_logged = bool(getattr(st.user, "is_logged_in", False))
+    except Exception:
+        is_logged = False
+
+    if is_logged:
+        st.session_state["user_name"] = getattr(st.user, "name", None) or "Usuario"
+        st.session_state["user_email"] = getattr(st.user, "email", None) or "usuario@google.com"
+        return True
+
+    # Tela de boas-vindas limpa antes do login
+    col_l, col_c, col_r = st.columns([1, 2, 1])
+    with col_c:
+        st.markdown(
+            """
+            <div style="margin-top:64px;padding:36px;border-radius:16px;text-align:center;
+                        background:#ffffff;border:1px solid #e2e8f0;box-shadow:0 10px 30px rgba(15,23,42,0.06);">
+                <div style="font-size:3rem;">⚽</div>
+                <h1 style="margin:8px 0 4px 0;color:#0F172A;">ArenaERP</h1>
+                <p style="color:#475569;font-size:1.02rem;margin-bottom:24px;">
+                    Sistema Integrado de Gestao para Complexo Desportivo de Futebol Society, Bar e Loja.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.write("")
+        if st.button("🔐 Entrar com Google", type="primary", use_container_width=True):
+            try:
+                st.login("google")
+            except Exception as exc:
+                st.error(
+                    f"Erro ao iniciar autenticacao Google. Verifique `[auth]` e `[auth.google]` "
+                    f"no `.streamlit/secrets.toml` (ou Secrets do Streamlit Cloud). Detalhe: {exc}"
+                )
+    return False
+
+
+def _render_sidebar_user() -> None:
+    with st.sidebar:
+        st.markdown("### ⚽ ArenaERP")
+        st.caption("Complexo Desportivo • Society + Bar/Loja")
+        st.divider()
+        st.markdown(f"**{st.session_state.get('user_name', 'Usuario')}**")
+        st.caption(st.session_state.get("user_email", ""))
+        if _is_dev_mode():
+            st.caption("🧪 Ambiente: DEV_MODE")
+            if st.button("Sair (DEV)", use_container_width=True):
+                st.session_state.pop("dev_logged_in", None)
+                st.session_state.pop("user_name", None)
+                st.session_state.pop("user_email", None)
+                st.rerun()
+        else:
+            if st.button("Sair da Conta", use_container_width=True):
+                st.logout()
+        st.divider()
+
+
+if not _authenticate():
+    st.stop()
+
+_render_sidebar_user()
+
+pages = [
+    st.Page("ui/pages/01_cadastros.py", title="Cadastros Base", icon="🗂️", default=True),
+    st.Page("ui/pages/02_compras.py", title="Compras", icon="🛒"),
+    st.Page("ui/pages/03_estoque.py", title="Estoque", icon="📦"),
+    st.Page("ui/pages/04_operacional.py", title="Reservas & Campos", icon="🏟️"),
+    st.Page("ui/pages/05_vendas_bar.py", title="Vendas Bar & Loja", icon="🍻"),
+    st.Page("ui/pages/06_financeiro.py", title="Financeiro", icon="💰"),
+]
+
+pg = st.navigation(pages)
+pg.run()
