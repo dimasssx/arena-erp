@@ -104,24 +104,28 @@ with tab_rec:
     with r1:
         rec_st = st.selectbox("Status", ["TODOS", "PENDENTE", "ATRASADO", "PAGO", "CANCELADO"], key="rec_st")
     with r2:
-        cli_opts = {"Todos os Clientes": None} | {c["nome"]: int(c["id"]) for c in clientes}
+        cli_opts = {"Todos os Clientes": None} | {f"#{c['id']} - {c['nome']}": int(c["id"]) for c in clientes}
         rec_cli = st.selectbox("Cliente", list(cli_opts.keys()), key="rec_cli")
     with r3:
         rec_ini = st.date_input("Vencimento De", value=date.today() - timedelta(days=30), key="rec_ini")
     with r4:
         rec_fim = st.date_input("Vencimento Ate", value=date.today() + timedelta(days=45), key="rec_fim")
 
-    try:
-        receitas = financeiro_service.listar_lancamentos(
-            tipo="RECEITA",
-            status=rec_st,
-            cliente_id=cli_opts[rec_cli],
-            data_inicio=rec_ini,
-            data_fim=rec_fim,
-        )
-    except Exception as exc:
-        handle_exception(exc, "Erro ao carregar contas a receber")
+    if rec_fim < rec_ini:
+        st.warning("⚠️ A data final deve ser maior ou igual a data inicial.")
         receitas = []
+    else:
+        try:
+            receitas = financeiro_service.listar_lancamentos(
+                tipo="RECEITA",
+                status=rec_st,
+                cliente_id=cli_opts[rec_cli],
+                data_inicio=rec_ini,
+                data_fim=rec_fim,
+            )
+        except Exception as exc:
+            handle_exception(exc, "Erro ao carregar contas a receber")
+            receitas = []
 
     _render_lista_titulos(receitas, prefix="rec", label_acao="Receber")
 
@@ -133,24 +137,28 @@ with tab_pag:
     with p1:
         pag_st = st.selectbox("Status", ["TODOS", "PENDENTE", "ATRASADO", "PAGO", "CANCELADO"], key="pag_st")
     with p2:
-        forn_opts = {"Todos os Fornecedores": None} | {f["razao_social"]: int(f["id"]) for f in fornecedores}
+        forn_opts = {"Todos os Fornecedores": None} | {f"#{f['id']} - {f['razao_social']}": int(f["id"]) for f in fornecedores}
         pag_forn = st.selectbox("Fornecedor", list(forn_opts.keys()), key="pag_forn")
     with p3:
         pag_ini = st.date_input("Vencimento De", value=date.today() - timedelta(days=30), key="pag_ini")
     with p4:
         pag_fim = st.date_input("Vencimento Ate", value=date.today() + timedelta(days=45), key="pag_fim")
 
-    try:
-        despesas = financeiro_service.listar_lancamentos(
-            tipo="DESPESA",
-            status=pag_st,
-            fornecedor_id=forn_opts[pag_forn],
-            data_inicio=pag_ini,
-            data_fim=pag_fim,
-        )
-    except Exception as exc:
-        handle_exception(exc, "Erro ao carregar contas a pagar")
+    if pag_fim < pag_ini:
+        st.warning("⚠️ A data final deve ser maior ou igual a data inicial.")
         despesas = []
+    else:
+        try:
+            despesas = financeiro_service.listar_lancamentos(
+                tipo="DESPESA",
+                status=pag_st,
+                fornecedor_id=forn_opts[pag_forn],
+                data_inicio=pag_ini,
+                data_fim=pag_fim,
+            )
+        except Exception as exc:
+            handle_exception(exc, "Erro ao carregar contas a pagar")
+            despesas = []
 
     _render_lista_titulos(despesas, prefix="pag", label_acao="Pagar")
 
@@ -164,13 +172,18 @@ with tab_fluxo:
     with fc2:
         fl_fim = st.date_input("Periodo Ate", value=date.today() + timedelta(days=15), key="fl_fim")
 
-    try:
-        resumo = financeiro_service.obter_resumo_fluxo_caixa(fl_ini, fl_fim)
-        todos_fl = financeiro_service.listar_lancamentos(data_inicio=fl_ini, data_fim=fl_fim)
-    except Exception as exc:
-        handle_exception(exc, "Erro ao carregar fluxo de caixa")
+    if fl_fim < fl_ini:
+        st.warning("⚠️ A data final deve ser maior ou igual a data inicial.")
         resumo = {"receitas_realizadas": 0, "despesas_realizadas": 0, "saldo_liquido": 0, "a_receber": 0, "a_pagar": 0}
         todos_fl = []
+    else:
+        try:
+            resumo = financeiro_service.obter_resumo_fluxo_caixa(fl_ini, fl_fim)
+            todos_fl = financeiro_service.listar_lancamentos_fluxo_caixa(fl_ini, fl_fim)
+        except Exception as exc:
+            handle_exception(exc, "Erro ao carregar fluxo de caixa")
+            resumo = {"receitas_realizadas": 0, "despesas_realizadas": 0, "saldo_liquido": 0, "a_receber": 0, "a_pagar": 0}
+            todos_fl = []
 
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Receitas Realizadas", format_brl(resumo["receitas_realizadas"]))
@@ -201,7 +214,9 @@ with tab_fixas:
             val_df = st.number_input("Valor (R$) *", min_value=0.01, value=350.0, step=10.0)
             venc_df = st.date_input("Data de Vencimento *", value=date.today() + timedelta(days=5))
         with c2:
-            forn_df_opts = {"Sem fornecedor vinculado": None} | {f["razao_social"]: int(f["id"]) for f in fornecedores}
+            forn_df_opts = {"Sem fornecedor vinculado": None} | {
+                f"#{f['id']} - {f['razao_social']}": int(f["id"]) for f in fornecedores
+            }
             sel_forn_df = st.selectbox("Fornecedor (opcional)", list(forn_df_opts.keys()))
             ja_pago = st.checkbox("Despesa ja paga hoje?")
             fp_df = st.selectbox("Forma de Pagamento (se ja paga)", FORMAS_PAGAMENTO)

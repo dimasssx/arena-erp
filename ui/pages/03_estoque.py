@@ -94,16 +94,20 @@ with tab_ext:
     with f4:
         dt_fim = st.date_input("Ate", value=date.today(), key="est_dt_fim")
 
-    try:
-        movs = estoque_service.listar_movimentacoes(
-            produto_id=prod_opts[sel_prod],
-            tipo=sel_tipo,
-            data_inicio=dt_ini,
-            data_fim=dt_fim,
-        )
-    except Exception as exc:
-        handle_exception(exc, "Erro ao consultar movimentacoes")
+    if dt_fim < dt_ini:
+        st.warning("⚠️ A data final deve ser maior ou igual a data inicial.")
         movs = []
+    else:
+        try:
+            movs = estoque_service.listar_movimentacoes(
+                produto_id=prod_opts[sel_prod],
+                tipo=sel_tipo,
+                data_inicio=dt_ini,
+                data_fim=dt_fim,
+            )
+        except Exception as exc:
+            handle_exception(exc, "Erro ao consultar movimentacoes")
+            movs = []
 
     if movs:
         df_m = pd.DataFrame(movs)[

@@ -55,13 +55,14 @@ with tab_novo:
 
             c1, c2 = st.columns(2)
             with c1:
-                qtd = st.number_input("Quantidade", min_value=0.01, value=10.0, step=1.0)
+                qtd = st.number_input("Quantidade", min_value=0.01, value=10.0, step=1.0, key="compra_qtd_input")
             with c2:
                 custo = st.number_input(
                     "Custo Unitario (R$)",
                     min_value=0.0,
                     value=float(sel_prod["custo_unitario"]),
                     step=0.50,
+                    key=f"compra_custo_{sel_prod['id']}",
                 )
 
             if st.button("Adicionar Item", use_container_width=True):
@@ -81,16 +82,19 @@ with tab_novo:
             st.subheader("2. Itens do Pedido")
             carrinho = st.session_state["compra_carrinho"]
             if carrinho:
-                df_cart = pd.DataFrame(carrinho)
-                df_show = df_cart[["produto_nome", "unidade", "quantidade", "custo_unitario", "subtotal"]].copy()
-                df_show["custo_unitario"] = df_show["custo_unitario"].apply(format_brl)
-                df_show["subtotal"] = df_show["subtotal"].apply(format_brl)
-                st.dataframe(df_show, use_container_width=True, hide_index=True)
+                for idx, item in enumerate(carrinho):
+                    rc1, rc2, rc3, rc4 = st.columns([2.4, 1.1, 1.2, 0.7])
+                    rc1.write(f"**{item['produto_nome']}**")
+                    rc2.write(f"{item['quantidade']:.2f} {item['unidade']}")
+                    rc3.write(format_brl(item["subtotal"]))
+                    if rc4.button("🗑️", key=f"rm_cart_{idx}", help="Remover item"):
+                        st.session_state["compra_carrinho"].pop(idx)
+                        st.rerun()
 
                 total_pedido = sum(i["subtotal"] for i in carrinho)
                 st.markdown(f"**Total do Pedido:** {format_brl(total_pedido)}")
 
-                if st.button("🗑️ Limpar Itens"):
+                if st.button("🗑️ Limpar Todos os Itens"):
                     st.session_state["compra_carrinho"] = []
                     st.rerun()
 

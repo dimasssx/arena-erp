@@ -72,6 +72,14 @@ def obter_resumo_fluxo_caixa(
         return financeiro_repo.get_fluxo_caixa_resumo(conn, data_inicio=data_inicio, data_fim=data_fim)
 
 
+def listar_lancamentos_fluxo_caixa(
+    data_inicio: date | None = None,
+    data_fim: date | None = None,
+) -> list[dict[str, Any]]:
+    with get_connection() as conn:
+        return financeiro_repo.list_lancamentos_fluxo_caixa(conn, data_inicio=data_inicio, data_fim=data_fim)
+
+
 def lancar_despesa_fixa(
     descricao: str,
     valor: float,

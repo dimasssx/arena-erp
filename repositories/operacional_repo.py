@@ -77,6 +77,56 @@ def find_conflicting_manutencoes(
     return [dict(r) for r in rows]
 
 
+def find_reservas_conflitantes_com_manutencao(
+    conn: Connection,
+    campo_id: int,
+    data_inicio: date,
+    hora_inicio: time,
+    data_fim: date,
+    hora_fim: time,
+) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        text(
+            """
+            SELECT r.id, r.data_reserva, r.hora_inicio, r.hora_fim, c.nome AS cliente_nome
+            FROM reservas r
+            JOIN clientes c ON c.id = r.cliente_id
+            WHERE r.campo_id = :campo_id
+              AND r.status IN ('AGENDADA', 'EM_ANDAMENTO')
+              AND (r.data_reserva + r.hora_inicio) < (CAST(:data_fim AS DATE) + CAST(:hora_fim AS TIME))
+              AND (r.data_reserva + r.hora_fim) > (CAST(:data_inicio AS DATE) + CAST(:hora_inicio AS TIME))
+            ORDER BY r.data_reserva ASC, r.hora_inicio ASC
+            """
+        ),
+        {
+            "campo_id": campo_id,
+            "data_inicio": data_inicio,
+            "hora_inicio": hora_inicio,
+            "data_fim": data_fim,
+            "hora_fim": hora_fim,
+        },
+    ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def list_manutencoes_por_data(conn: Connection, data_ref: date) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        text(
+            """
+            SELECT m.id, cp.nome AS campo_nome, m.data_inicio, m.hora_inicio,
+                   m.data_fim, m.hora_fim, m.descricao, m.status
+            FROM manutencoes m
+            JOIN campos cp ON cp.id = m.campo_id
+            WHERE m.status IN ('AGENDADA', 'EM_EXECUCAO')
+              AND :data_ref BETWEEN m.data_inicio AND m.data_fim
+            ORDER BY m.hora_inicio ASC
+            """
+        ),
+        {"data_ref": data_ref},
+    ).mappings().all()
+    return [dict(r) for r in rows]
+
+
 def get_material_reserved_qty(
     conn: Connection,
     material_id: int,

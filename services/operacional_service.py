@@ -83,6 +83,12 @@ def criar_reserva(
         if not cliente or not cliente["ativo"]:
             raise BusinessRuleError("Cliente selecionado nao encontrado ou inativo.")
 
+        if tipo_reserva == "MENSALISTA" and cliente["tipo"] != "MENSALISTA":
+            raise BusinessRuleError(
+                f"O cliente '{cliente['nome']}' esta cadastrado como AVULSO. "
+                "Somente clientes MENSALISTAS podem usar tarifa/reserva MENSALISTA."
+            )
+
         campo = cadastro_repo.get_campo_by_id(conn, campo_id)
         if not campo or campo["status"] != "ATIVO":
             raise BusinessRuleError(
@@ -274,6 +280,18 @@ def alterar_status_reserva(
         if status_anterior == novo_status:
             raise BusinessRuleError(f"A reserva #{reserva_id} ja esta com o status {novo_status}.")
 
+        transicoes_permitidas = {
+            "AGENDADA": ("EM_ANDAMENTO", "CONCLUIDA", "CANCELADA", "NO_SHOW"),
+            "EM_ANDAMENTO": ("CONCLUIDA", "CANCELADA"),
+            "CONCLUIDA": (),
+            "CANCELADA": (),
+            "NO_SHOW": (),
+        }
+        if novo_status not in transicoes_permitidas.get(status_anterior, ()):
+            raise BusinessRuleError(
+                f"Transicao nao permitida: uma reserva '{status_anterior}' nao pode ser alterada para '{novo_status}'."
+            )
+
         operacional_repo.update_reserva_status(conn, reserva_id, novo_status)
         operacional_repo.insert_reserva_historico(
             conn,
@@ -302,6 +320,11 @@ def listar_manutencoes(campo_id: int | None = None, status: str | None = None) -
         return operacional_repo.list_manutencoes(conn, campo_id=campo_id, status=status)
 
 
+def listar_manutencoes_do_dia(data_ref: date) -> list[dict[str, Any]]:
+    with get_connection() as conn:
+        return operacional_repo.list_manutencoes_por_data(conn, data_ref)
+
+
 def registrar_manutencao(
     campo_id: int,
     data_inicio: date,
@@ -325,6 +348,18 @@ def registrar_manutencao(
         campo = cadastro_repo.get_campo_by_id(conn, campo_id)
         if not campo:
             raise BusinessRuleError("Campo nao encontrado.")
+
+        if status in ("AGENDADA", "EM_EXECUCAO"):
+            conflitos = operacional_repo.find_reservas_conflitantes_com_manutencao(
+                conn, campo_id, data_inicio, hora_inicio, data_fim, hora_fim
+            )
+            if conflitos:
+                c = conflitos[0]
+                raise BusinessRuleError(
+                    f"Conflito de agenda: o campo '{campo['nome']}' ja possui a reserva ativa #{c['id']} "
+                    f"({c['cliente_nome']} em {c['data_reserva'].strftime('%d/%m/%Y')} "
+                    f"{str(c['hora_inicio'])[:5]}-{str(c['hora_fim'])[:5]}). Cancele ou reagende a reserva antes."
+                )
 
         manutencao_id = operacional_repo.create_manutencao(
             conn,

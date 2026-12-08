@@ -120,13 +120,16 @@ with tab_pdv:
                 unsafe_allow_html=True,
             )
 
-            # Adicionar item
-            if produtos_ativos:
+            # Adicionar item (apenas produtos comercializaveis com preco > 0)
+            produtos_vendaveis = [
+                p for p in produtos_ativos if p["categoria"] != "INSUMO" and float(p["preco_venda"]) > 0
+            ]
+            if produtos_vendaveis:
                 p_map = {
                     f"#{p['id']} - {p['nome']} | {format_brl(p['preco_venda'])} (Disp: {float(p['estoque_atual']):.2f} {p['unidade']})": int(
                         p["id"]
                     )
-                    for p in produtos_ativos
+                    for p in produtos_vendaveis
                 }
                 ic1, ic2, ic3 = st.columns([2.5, 1, 1])
                 with ic1:
@@ -237,17 +240,21 @@ with tab_hist:
             ["TODOS", "PIX", "CARTAO_DEBITO", "CARTAO_CREDITO", "DINHEIRO", "CONTA_MENSALISTA"],
         )
 
-    try:
-        historico = vendas_service.listar_vendas(
-            status="TODOS",
-            origem=v_orig,
-            forma_pagamento=v_fp,
-            data_inicio=v_ini,
-            data_fim=v_fim,
-        )
-    except Exception as exc:
-        handle_exception(exc, "Erro ao consultar historico de vendas")
+    if v_fim < v_ini:
+        st.warning("⚠️ A data final deve ser maior ou igual a data inicial.")
         historico = []
+    else:
+        try:
+            historico = vendas_service.listar_vendas(
+                status="TODOS",
+                origem=v_orig,
+                forma_pagamento=v_fp,
+                data_inicio=v_ini,
+                data_fim=v_fim,
+            )
+        except Exception as exc:
+            handle_exception(exc, "Erro ao consultar historico de vendas")
+            historico = []
 
     if historico:
         df_h = pd.DataFrame(historico)[
@@ -257,5 +264,24 @@ with tab_hist:
         st.metric("Total em Vendas Finalizadas no Periodo", format_brl(total_fin))
         df_h["valor_total"] = df_h["valor_total"].apply(format_brl)
         st.dataframe(df_h, use_container_width=True, hide_index=True)
+
+        with st.expander("🧾 Consultar Comprovante / Itens de uma Venda"):
+            v_map = {
+                f"Venda #{v['id']} | {v['origem']} | {v['cliente_nome'] or 'Balcao'} | {format_brl(v['valor_total'])} ({v['status']})": v
+                for v in historico
+            }
+            v_sel = v_map[st.selectbox("Selecione a venda", list(v_map.keys()), key="sel_hist_venda")]
+            itens_v = vendas_service.listar_itens_venda(int(v_sel["id"]))
+            st.caption(
+                f"Venda #{v_sel['id']} | Status: {v_sel['status']} | Pagamento: {v_sel['forma_pagamento'] or '-'} | "
+                f"Registrado por: {v_sel['created_by']}"
+            )
+            if itens_v:
+                df_iv = pd.DataFrame(itens_v)[["produto_nome", "unidade", "quantidade", "preco_unitario", "subtotal"]]
+                df_iv["preco_unitario"] = df_iv["preco_unitario"].apply(format_brl)
+                df_iv["subtotal"] = df_iv["subtotal"].apply(format_brl)
+                st.dataframe(df_iv, use_container_width=True, hide_index=True)
+            else:
+                st.info("Esta venda nao possui itens.")
     else:
         st.info("Nenhuma venda encontrada para os filtros selecionados.")

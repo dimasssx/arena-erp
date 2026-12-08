@@ -93,6 +93,10 @@ def adicionar_item_comanda(venda_id: int, produto_id: int, quantidade: float) ->
         produto = cadastro_repo.get_produto_by_id(conn, produto_id)
         if not produto or not produto["ativo"]:
             raise BusinessRuleError("Produto nao encontrado ou inativo.")
+        if produto["categoria"] == "INSUMO" or float(produto["preco_venda"]) <= 0:
+            raise BusinessRuleError(
+                f"O item '{produto['nome']}' e um insumo interno ou esta sem preco de venda e nao pode ser vendido no PDV."
+            )
 
         # REGRA 3: Validacao de estoque considerando o que ja esta nesta comanda
         itens_atuais = vendas_repo.list_venda_itens(conn, venda_id)
@@ -172,6 +176,14 @@ def finalizar_venda(
             if not cliente_obj or cliente_obj["tipo"] != "MENSALISTA":
                 raise BusinessRuleError(
                     "Para finalizar em 'CONTA_MENSALISTA', selecione um cliente do tipo MENSALISTA."
+                )
+            financeiro_repo.sync_overdue_lancamentos(conn)
+            inad = financeiro_repo.get_cliente_inadimplencia(conn, int(cliente_obj["id"]))
+            if inad["qtd_titulos"] > 0:
+                raise BusinessRuleError(
+                    f"Fechamento em CONTA_MENSALISTA bloqueado: '{cliente_obj['nome']}' possui "
+                    f"{inad['qtd_titulos']} titulo(s) vencido(s) (R$ {inad['total_aberto']:,.2f}). "
+                    "Finalize em PIX, Cartao ou Dinheiro."
                 )
 
         # 1. Revalida estoque agregado por produto com lock FOR UPDATE

@@ -235,3 +235,40 @@ def get_fluxo_caixa_resumo(
         "a_receber": float(row["a_receber"] or 0),
         "a_pagar": float(row["a_pagar"] or 0),
     }
+
+
+def list_lancamentos_fluxo_caixa(
+    conn: Connection,
+    data_inicio: date | None = None,
+    data_fim: date | None = None,
+) -> list[dict[str, Any]]:
+    """Lista lancamentos do Fluxo de Caixa usando o mesmo criterio temporal dos cards."""
+    clauses = ["lf.status <> 'CANCELADO'"]
+    params: dict[str, Any] = {}
+    if data_inicio:
+        clauses.append("COALESCE(lf.data_pagamento, lf.data_vencimento) >= :data_inicio")
+        params["data_inicio"] = data_inicio
+    if data_fim:
+        clauses.append("COALESCE(lf.data_pagamento, lf.data_vencimento) <= :data_fim")
+        params["data_fim"] = data_fim
+
+    where_sql = f"WHERE {' AND '.join(clauses)}"
+
+    rows = conn.execute(
+        text(
+            f"""
+            SELECT lf.id, lf.tipo, lf.categoria, lf.descricao,
+                   lf.origem_modulo, lf.origem_id,
+                   c.nome AS cliente_nome, f.razao_social AS fornecedor_nome,
+                   lf.valor, lf.data_vencimento, lf.data_pagamento,
+                   lf.status, lf.forma_pagamento
+            FROM lancamentos_financeiros lf
+            LEFT JOIN clientes c ON c.id = lf.cliente_id
+            LEFT JOIN fornecedores f ON f.id = lf.fornecedor_id
+            {where_sql}
+            ORDER BY COALESCE(lf.data_pagamento, lf.data_vencimento) DESC, lf.id DESC
+            """
+        ),
+        params,
+    ).mappings().all()
+    return [dict(r) for r in rows]

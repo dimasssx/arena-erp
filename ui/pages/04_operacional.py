@@ -68,7 +68,12 @@ with tab_nova:
                 hora_fim = st.time_input("Termino *", value=time(20, 0), step=timedelta(minutes=30), key="res_hfim")
 
             default_tipo_idx = 1 if sel_cli["tipo"] == "MENSALISTA" else 0
-            tipo_res = st.selectbox("Tipo de Reserva *", ["AVULSA", "MENSALISTA"], index=default_tipo_idx)
+            tipo_res = st.selectbox(
+                "Tipo de Reserva *",
+                ["AVULSA", "MENSALISTA"],
+                index=default_tipo_idx,
+                key=f"res_tipo_{sel_cli['id']}",
+            )
 
             # Calculo dinamico do valor do campo
             duracao_h = max(
@@ -143,9 +148,10 @@ with tab_nova:
         data_grade = st.date_input("Consultar agenda da data", value=date.today(), key="grade_data")
         try:
             reservas_dia = operacional_service.listar_reservas(data_inicio=data_grade, data_fim=data_grade)
+            manuts_dia = operacional_service.listar_manutencoes_do_dia(data_grade)
         except Exception as exc:
             handle_exception(exc, "Erro ao consultar grade")
-            reservas_dia = []
+            reservas_dia, manuts_dia = [], []
 
         if reservas_dia:
             df_g = pd.DataFrame(reservas_dia)[
@@ -158,6 +164,14 @@ with tab_nova:
         else:
             st.success(f"Nenhuma reserva registrada para {format_date_br(data_grade)}. Todos os horarios livres!")
 
+        if manuts_dia:
+            st.warning("🛠️ **Bloqueios por Manutencao nesta data:**")
+            for md in manuts_dia:
+                st.caption(
+                    f"• **{md['campo_nome']}** ({str(md['hora_inicio'])[:5]} - {str(md['hora_fim'])[:5]}): "
+                    f"{md['descricao']} [{md['status']}]"
+                )
+
 # ---------------------------------------------------------------------------
 # ABA 2: GESTAO DE RESERVAS
 # ---------------------------------------------------------------------------
@@ -168,7 +182,7 @@ with tab_gestao:
     with f2:
         g_fim = st.date_input("Ate", value=date.today() + timedelta(days=30), key="g_res_fim")
     with f3:
-        c_opts = {"Todos os Campos": None} | {c["nome"]: int(c["id"]) for c in campos_todos}
+        c_opts = {"Todos os Campos": None} | {f"#{c['id']} - {c['nome']}": int(c["id"]) for c in campos_todos}
         g_campo = st.selectbox("Campo", list(c_opts.keys()), key="g_res_campo")
     with f4:
         g_status = st.selectbox(
@@ -177,16 +191,20 @@ with tab_gestao:
             key="g_res_status",
         )
 
-    try:
-        reservas = operacional_service.listar_reservas(
-            data_inicio=g_ini,
-            data_fim=g_fim,
-            campo_id=c_opts[g_campo],
-            status=g_status,
-        )
-    except Exception as exc:
-        handle_exception(exc, "Erro ao listar reservas")
+    if g_fim < g_ini:
+        st.warning("⚠️ A data final deve ser maior ou igual a data inicial.")
         reservas = []
+    else:
+        try:
+            reservas = operacional_service.listar_reservas(
+                data_inicio=g_ini,
+                data_fim=g_fim,
+                campo_id=c_opts[g_campo],
+                status=g_status,
+            )
+        except Exception as exc:
+            handle_exception(exc, "Erro ao listar reservas")
+            reservas = []
 
     if not reservas:
         st.info("Nenhuma reserva encontrada para os filtros selecionados.")
@@ -204,23 +222,30 @@ with tab_gestao:
                 with c3:
                     st.metric("Total", format_brl(r["valor_total"]))
                 with c4:
-                    status_opts = ["AGENDADA", "EM_ANDAMENTO", "CONCLUIDA", "CANCELADA", "NO_SHOW"]
-                    novo_st = st.selectbox(
-                        "Alterar status",
-                        status_opts,
-                        index=status_opts.index(r["status"]),
-                        key=f"sel_st_res_{r['id']}",
-                    )
-                    obs_st = st.text_input("Observacao da mudanca", key=f"obs_st_res_{r['id']}", placeholder="Opcional")
-                    if st.button("Atualizar Status", key=f"btn_st_res_{r['id']}", use_container_width=True):
-                        try:
-                            operacional_service.alterar_status_reserva(
-                                int(r["id"]), novo_st, obs_st, get_current_user_email()
-                            )
-                            set_flash_message(f"Status da Reserva #{r['id']} atualizado para {novo_st} (historico gravado).")
-                            st.rerun()
-                        except Exception as exc:
-                            handle_exception(exc, "Erro ao alterar status")
+                    transicoes_ui = {
+                        "AGENDADA": ["EM_ANDAMENTO", "CONCLUIDA", "CANCELADA", "NO_SHOW"],
+                        "EM_ANDAMENTO": ["CONCLUIDA", "CANCELADA"],
+                    }
+                    proximos = transicoes_ui.get(r["status"], [])
+                    if proximos:
+                        novo_st = st.selectbox(
+                            "Alterar status para",
+                            proximos,
+                            key=f"sel_st_res_{r['id']}",
+                        )
+                        obs_st = st.text_input("Observacao da mudanca", key=f"obs_st_res_{r['id']}", placeholder="Opcional")
+                        if st.button("Atualizar Status", key=f"btn_st_res_{r['id']}", use_container_width=True):
+                            try:
+                                operacional_service.alterar_status_reserva(
+                                    int(r["id"]), novo_st, obs_st, get_current_user_email()
+                                )
+                                set_flash_message(f"Status da Reserva #{r['id']} atualizado para {novo_st} (historico gravado).")
+                                st.rerun()
+                            except Exception as exc:
+                                handle_exception(exc, "Erro ao alterar status")
+                    else:
+                        st.caption("Reserva encerrada (status final).")
+                        st.caption(f"Criado por: {r['created_by']}")
 
                 with st.expander("Materiais e Historico de Status"):
                     mats, hist = operacional_service.listar_detalhes_reserva(int(r["id"]))
