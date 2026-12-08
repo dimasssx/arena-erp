@@ -20,6 +20,29 @@ def _is_dev_mode() -> bool:
     return os.getenv("DEV_MODE", "false").strip().lower() in ("1", "true", "yes")
 
 
+def _get_allowed_emails() -> set[str]:
+    """Retorna o conjunto de e-mails autorizados configurados em ALLOWED_EMAILS (Secrets ou env)."""
+    raw = None
+    try:
+        if "ALLOWED_EMAILS" in st.secrets:
+            raw = st.secrets["ALLOWED_EMAILS"]
+    except Exception:
+        raw = None
+
+    if raw is None:
+        raw = os.getenv("ALLOWED_EMAILS", "").strip()
+
+    if not raw:
+        return set()
+
+    if isinstance(raw, str):
+        items = [e.strip().lower() for e in raw.split(",") if e.strip()]
+    else:
+        items = [str(e).strip().lower() for e in raw if str(e).strip()]
+
+    return set(items)
+
+
 def _authenticate() -> bool:
     """Garante autenticacao via Google OAuth (st.login) ou fallback DEV_MODE local."""
     # Modo de desenvolvimento local (desativado por padrao em producao)
@@ -56,8 +79,35 @@ def _authenticate() -> bool:
         is_logged = False
 
     if is_logged:
-        st.session_state["user_name"] = getattr(st.user, "name", None) or "Usuario"
-        st.session_state["user_email"] = getattr(st.user, "email", None) or "usuario@google.com"
+        user_email = str(getattr(st.user, "email", None) or "").strip().lower()
+        user_name = getattr(st.user, "name", None) or "Usuario"
+        allowed_emails = _get_allowed_emails()
+
+        if allowed_emails and user_email not in allowed_emails:
+            st.session_state.pop("user_name", None)
+            st.session_state.pop("user_email", None)
+            col_l, col_c, col_r = st.columns([1, 2, 1])
+            with col_c:
+                st.markdown(
+                    f"""
+                    <div style="margin-top:64px;padding:36px;border-radius:16px;text-align:center;
+                                background:#ffffff;border:1px solid #fecaca;box-shadow:0 10px 30px rgba(15,23,42,0.06);">
+                        <div style="font-size:3rem;">🚫</div>
+                        <h2 style="margin:8px 0 6px 0;color:#991B1B;">Acesso Restrito</h2>
+                        <p style="color:#475569;font-size:1rem;">
+                            A conta <strong>{user_email or 'desconhecida'}</strong> nao tem permissao para acessar o ArenaERP.
+                        </p>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                st.write("")
+                if st.button("Sair e trocar de conta", type="primary", use_container_width=True):
+                    st.logout()
+            return False
+
+        st.session_state["user_name"] = user_name
+        st.session_state["user_email"] = user_email or "usuario@google.com"
         return True
 
     # Tela de boas-vindas limpa antes do login
