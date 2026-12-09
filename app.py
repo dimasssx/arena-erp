@@ -26,6 +26,12 @@ def _get_allowed_emails() -> set[str]:
     try:
         if "ALLOWED_EMAILS" in st.secrets:
             raw = st.secrets["ALLOWED_EMAILS"]
+        elif "auth" in st.secrets:
+            auth_sec = st.secrets["auth"]
+            if "ALLOWED_EMAILS" in auth_sec:
+                raw = auth_sec["ALLOWED_EMAILS"]
+            elif "google" in auth_sec and "ALLOWED_EMAILS" in auth_sec["google"]:
+                raw = auth_sec["google"]["ALLOWED_EMAILS"]
     except Exception:
         raw = None
 
