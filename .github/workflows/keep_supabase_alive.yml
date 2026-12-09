@@ -1,0 +1,48 @@
+name: Keep Supabase Alive
+
+on:
+  schedule:
+    # Executa a cada 3 dias as 12:00 UTC (09:00 horario de Brasilia)
+    - cron: "0 12 */3 * *"
+  workflow_dispatch: # Permite executar manualmente pela aba Actions do GitHub
+
+permissions:
+  contents: read
+
+jobs:
+  ping-database:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar driver PostgreSQL
+        run: pip install --no-cache-dir psycopg2-binary
+
+      - name: Executar ping no Supabase (PostgreSQL)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          import psycopg2
+
+          url = (os.getenv("DATABASE_URL") or "").strip()
+          if not url:
+              print("ERRO: Secret DATABASE_URL nao configurado em Settings -> Secrets and variables -> Actions.")
+              sys.exit(1)
+
+          if url.startswith("postgresql+psycopg2://"):
+              url = url.replace("postgresql+psycopg2://", "postgresql://", 1)
+          elif url.startswith("postgres://"):
+              url = url.replace("postgres://", "postgresql://", 1)
+
+          with psycopg2.connect(url, connect_timeout=15) as conn:
+              with conn.cursor() as cur:
+                  cur.execute("SELECT NOW(), (SELECT COUNT(*) FROM campos);")
+                  agora, qtd_campos = cur.fetchone()
+                  print(f"Supabase ativo! Horario do banco: {agora} | Campos cadastrados: {qtd_campos}")
+          PY
